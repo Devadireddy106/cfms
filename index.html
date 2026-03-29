@@ -1,175 +1,1333 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>Cyber Fraud Intelligence</title>
-
-<script src="https://cdn.tailwindcss.com"></script>
-<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
-
-<style>
-body { background:#0b1020; color:white; font-family:sans-serif; }
-#network { height:500px; border-radius:12px; }
-</style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CFCFRMS - Cyber Fraud Intelligence System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        cyber: {
+                            dark: '#030712', panel: '#0a0f1e', border: '#1a2235',
+                            neon: '#00d4ff', danger: '#ff3b5c', warning: '#ffb800', safe: '#00e5a0'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --neon: #00d4ff; --danger: #ff3b5c; --warning: #ffb800;
+            --safe: #00e5a0; --purple: #a855f7; --bg: #030712; --panel: #0a0f1e;
+        }
+        * { box-sizing: border-box; }
+        body {
+            background: var(--bg); color: #e2e8f0;
+            font-family: 'Space Grotesk', sans-serif; overflow-x: hidden;
+        }
+        .mono { font-family: 'JetBrains Mono', monospace; }
+ 
+        /* Glassmorphism */
+        .glass {
+            background: rgba(10,15,30,0.8);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255,255,255,0.07);
+        }
+        .glass-bright {
+            background: rgba(15,22,42,0.9);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(0,212,255,0.15);
+        }
+ 
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 4px; }
+ 
+        /* Tabs */
+        .tab-content { display: none; }
+        .tab-content.active { display: flex; flex-direction: column; }
+        .tab-btn { position: relative; transition: all 0.2s; }
+        .tab-btn.active { color: var(--neon); }
+        .tab-btn.active::after {
+            content: ''; position: absolute; bottom: -1px; left: 0; width: 100%; height: 2px;
+            background: var(--neon); box-shadow: 0 0 12px var(--neon);
+        }
+ 
+        /* Animations */
+        @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:translateY(0); } }
+        @keyframes pulse-ring { 0%,100%{transform:scale(1);opacity:0.6;} 50%{transform:scale(1.5);opacity:0;} }
+        @keyframes scan-line { 0%{top:-2%;} 100%{top:102%;} }
+        @keyframes number-roll { from{opacity:0;transform:translateY(8px);} to{opacity:1;transform:translateY(0);} }
+        @keyframes glow-pulse { 0%,100%{box-shadow:0 0 10px currentColor;} 50%{box-shadow:0 0 25px currentColor, 0 0 40px currentColor;} }
+        @keyframes skeleton { 0%{background-position:200%;} 100%{background-position:-200%;} }
+        @keyframes ticker-scroll { 0%{transform:translateX(0);} 100%{transform:translateX(-50%);} }
+ 
+        .animate-fadeUp { animation: fadeUp 0.4s ease both; }
+        .skeleton-load { background: linear-gradient(90deg,#1e293b 25%,#334155 50%,#1e293b 75%); background-size:200%; animation: skeleton 1.5s infinite; }
+        .glow-danger { color: var(--danger); animation: glow-pulse 2s infinite; }
+        .glow-safe { color: var(--safe); animation: glow-pulse 3s infinite; }
+ 
+        /* Heatmap cells */
+        .heatmap-cell {
+            transition: all 0.3s ease; cursor: pointer; position: relative; overflow: hidden;
+        }
+        .heatmap-cell:hover { transform: scale(1.03); z-index: 10; }
+        .heatmap-cell::before {
+            content: ''; position: absolute; inset: 0;
+            background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, transparent 60%);
+        }
+ 
+        /* Risk bar */
+        .risk-bar { height: 6px; border-radius: 3px; transition: width 0.8s cubic-bezier(.17,.67,.83,.67); }
+ 
+        /* Node Detail Panel */
+        #node-detail-panel {
+            position: fixed; right: 0; top: 0; height: 100vh; width: 420px;
+            z-index: 100; transform: translateX(100%);
+            transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+            background: rgba(8,12,26,0.97); backdrop-filter: blur(20px);
+            border-left: 1px solid rgba(0,212,255,0.2);
+            box-shadow: -20px 0 60px rgba(0,0,0,0.6);
+            display: flex; flex-direction: column;
+        }
+        #node-detail-panel.open { transform: translateX(0); }
+ 
+        /* Scan line effect for node panel */
+        .scan-effect::after {
+            content: ''; position: absolute; left: 0; width: 100%; height: 2px;
+            background: linear-gradient(90deg, transparent, var(--neon), transparent);
+            animation: scan-line 3s linear infinite; opacity: 0.3; pointer-events: none;
+        }
+ 
+        /* Status badge */
+        .badge {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em;
+        }
+        .badge-danger { background: rgba(255,59,92,0.15); color: var(--danger); border: 1px solid rgba(255,59,92,0.4); }
+        .badge-warning { background: rgba(255,184,0,0.15); color: var(--warning); border: 1px solid rgba(255,184,0,0.4); }
+        .badge-safe { background: rgba(0,229,160,0.15); color: var(--safe); border: 1px solid rgba(0,229,160,0.4); }
+        .badge-info { background: rgba(0,212,255,0.15); color: var(--neon); border: 1px solid rgba(0,212,255,0.4); }
+ 
+        /* Score ring */
+        .score-ring { position: relative; display: flex; align-items: center; justify-content: center; }
+        .score-ring svg { transform: rotate(-90deg); }
+        .score-ring .score-value {
+            position: absolute; font-size: 28px; font-weight: 700; font-family: 'JetBrains Mono', monospace;
+        }
+ 
+        /* Dashboard stat card */
+        .stat-card {
+            background: rgba(10,15,30,0.8); border: 1px solid rgba(255,255,255,0.06);
+            border-radius: 12px; padding: 20px; position: relative; overflow: hidden;
+            transition: border-color 0.3s, transform 0.2s;
+        }
+        .stat-card:hover { border-color: rgba(0,212,255,0.3); transform: translateY(-2px); }
+        .stat-card::after {
+            content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px;
+            background: linear-gradient(90deg, transparent, var(--neon), transparent); opacity: 0.3;
+        }
+ 
+        /* Vis.js tooltip */
+        .vis-tooltip {
+            background: rgba(8,12,26,0.97) !important; border: 1px solid #1e293b !important;
+            border-radius: 10px !important; color: white !important;
+            font-family: 'Space Grotesk', sans-serif !important; padding: 14px !important;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6) !important;
+        }
+ 
+        /* Ticker */
+        .ticker-wrap { overflow: hidden; white-space: nowrap; }
+        .ticker-inner { display: inline-block; animation: ticker-scroll 30s linear infinite; }
+ 
+        /* Table rows */
+        .data-row { transition: background 0.15s; }
+        .data-row:hover { background: rgba(0,212,255,0.05); }
+ 
+        /* Loading bar */
+        .progress-bar-inner {
+            height: 100%; border-radius: 4px;
+            background: linear-gradient(90deg, var(--neon), var(--purple));
+            transition: width 0.2s;
+            box-shadow: 0 0 8px var(--neon);
+        }
+ 
+        #network-container { outline: none; }
+    </style>
 </head>
-
-<body class="p-6">
-
-<h1 class="text-3xl font-bold text-center text-blue-400 mb-2">
-🚨 Cyber Fraud Intelligence System
-</h1>
-
-<p class="text-center text-gray-400 mb-6">
-Upload → Analyze → Detect Fraud
-</p>
-
-<!-- BUTTONS -->
-<div class="flex justify-center gap-4 mb-6">
-<button onclick="loadDemo()" class="bg-blue-600 px-4 py-2 rounded">Run Demo</button>
-<input type="file" onchange="uploadFile(event)" class="text-sm">
-<button onclick="clearData()" class="bg-gray-700 px-4 py-2 rounded">Clear</button>
+<body class="h-screen flex flex-col">
+ 
+<!-- ════════════════════════════════ HEADER ════════════════════════════════ -->
+<header class="glass border-b border-gray-800/60 shrink-0 z-50 relative">
+    <div class="flex items-center justify-between px-6 py-3">
+        <div class="flex items-center gap-3">
+            <div class="relative">
+                <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center">
+                    <i class="ph ph-shield-check text-xl" style="color:var(--neon)"></i>
+                </div>
+                <span class="absolute -top-1 -right-1 w-3 h-3 bg-green-400 rounded-full border-2 border-gray-900"></span>
+            </div>
+            <div>
+                <h1 class="text-lg font-bold tracking-widest text-white mono" style="letter-spacing:0.12em">CFCFRMS</h1>
+                <p class="text-xs mono" style="color:var(--neon)">Cyber Fraud Intelligence Grid v2.0</p>
+            </div>
+        </div>
+ 
+        <!-- Live Alert Ticker -->
+        <div class="hidden lg:flex items-center gap-2 bg-red-950/40 border border-red-500/30 px-4 py-1.5 rounded-lg max-w-sm overflow-hidden flex-1 mx-8">
+            <i class="ph ph-warning-circle text-red-400 animate-pulse shrink-0"></i>
+            <div class="ticker-wrap flex-1 text-xs text-red-200">
+                <div class="ticker-inner">
+                    &nbsp;&nbsp;MHA SOP Jan 2026: ₹50,000 refunds WITHOUT court order &nbsp;•&nbsp; 90-day freeze auto-expiry active &nbsp;•&nbsp; DPDP Act compliance enforced &nbsp;•&nbsp; MHA SOP Jan 2026: ₹50,000 refunds WITHOUT court order &nbsp;•&nbsp; 90-day freeze auto-expiry active &nbsp;•&nbsp; DPDP Act compliance enforced &nbsp;&nbsp;
+                </div>
+            </div>
+        </div>
+ 
+        <div class="flex items-center gap-3">
+            <div class="text-right">
+                <p class="text-sm font-semibold text-white">INV_IO_4492</p>
+                <p class="text-xs text-gray-400">Cyber Cell · AP State HQ</p>
+            </div>
+            <div class="w-10 h-10 rounded-xl bg-blue-900/40 border border-blue-500/30 flex items-center justify-center font-bold text-blue-400">IO</div>
+        </div>
+    </div>
+ 
+    <!-- Tabs -->
+    <nav class="flex px-6 border-t border-gray-800/50 bg-black/10">
+        <button onclick="switchTab('tab-dashboard')" id="btn-tab-dashboard" class="tab-btn active px-5 py-3 text-sm font-medium text-gray-400 hover:text-white flex items-center gap-2">
+            <i class="ph ph-chart-pie text-lg"></i> Risk Dashboard
+        </button>
+        <button onclick="switchTab('tab0')" id="btn-tab0" class="tab-btn px-5 py-3 text-sm font-medium text-gray-400 hover:text-white flex items-center gap-2">
+            <i class="ph ph-database text-lg"></i> Data Ingestion
+        </button>
+        <button onclick="switchTab('tab1')" id="btn-tab1" class="tab-btn px-5 py-3 text-sm font-medium text-gray-400 hover:text-white flex items-center gap-2">
+            <i class="ph ph-graph text-lg"></i> Live Graph
+        </button>
+        <button onclick="switchTab('tab2')" id="btn-tab2" class="tab-btn px-5 py-3 text-sm font-medium text-gray-400 hover:text-white flex items-center gap-2">
+            <i class="ph ph-chart-line-up text-lg"></i> Sankey
+        </button>
+        <button onclick="switchTab('tab3')" id="btn-tab3" class="tab-btn px-5 py-3 text-sm font-medium text-gray-400 hover:text-white flex items-center gap-2">
+            <i class="ph ph-gavel text-lg"></i> Compliance
+        </button>
+    </nav>
+</header>
+ 
+<!-- ════════════════════════════════ MAIN ════════════════════════════════ -->
+<main class="flex-1 overflow-y-auto relative" id="main-content">
+ 
+<!-- ─── DASHBOARD TAB ─── -->
+<div id="tab-dashboard" class="tab-content active p-6">
+ 
+    <!-- Top KPI Row -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+        <div class="stat-card col-span-1">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Total Nodes</p>
+            <p class="text-3xl font-bold mono" id="kpi-nodes" style="color:var(--neon)">0</p>
+            <p class="text-xs text-gray-500 mt-1">Unique accounts</p>
+        </div>
+        <div class="stat-card col-span-1">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Critical</p>
+            <p class="text-3xl font-bold mono" id="kpi-critical" style="color:var(--danger)">0</p>
+            <p class="text-xs text-gray-500 mt-1">Score &gt; 85</p>
+        </div>
+        <div class="stat-card col-span-1">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Mule Accounts</p>
+            <p class="text-3xl font-bold mono" id="kpi-mules" style="color:var(--warning)">0</p>
+            <p class="text-xs text-gray-500 mt-1">Layering nodes</p>
+        </div>
+        <div class="stat-card col-span-1">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Victims</p>
+            <p class="text-3xl font-bold mono" id="kpi-victims" style="color:var(--neon)">0</p>
+            <p class="text-xs text-gray-500 mt-1">Source nodes</p>
+        </div>
+        <div class="stat-card col-span-1">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Network Volume</p>
+            <p class="text-2xl font-bold mono" id="kpi-volume" style="color:var(--safe)">₹0</p>
+            <p class="text-xs text-gray-500 mt-1">Total flow</p>
+        </div>
+    </div>
+ 
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+ 
+        <!-- Heatmap -->
+        <div class="lg:col-span-2 glass rounded-xl p-5">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="font-semibold text-white flex items-center gap-2">
+                    <i class="ph ph-fire text-orange-400"></i> Live Risk Heatmap
+                </h3>
+                <div class="flex items-center gap-3 text-xs text-gray-400">
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:var(--safe)"></span>Safe</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:var(--neon)"></span>Watch</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:var(--warning)"></span>Lien</span>
+                    <span class="flex items-center gap-1"><span class="w-3 h-3 rounded-sm inline-block" style="background:var(--danger)"></span>Critical</span>
+                </div>
+            </div>
+            <div id="heatmap-grid" class="grid gap-2" style="grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));">
+                <div class="text-center text-gray-600 py-12 col-span-full text-sm">
+                    <i class="ph ph-chart-scatter text-3xl mb-2 block"></i>
+                    Load data to generate heatmap
+                </div>
+            </div>
+        </div>
+ 
+        <!-- Threat Summary + Top Risky -->
+        <div class="flex flex-col gap-4">
+ 
+            <!-- Threat gauge -->
+            <div class="glass rounded-xl p-5">
+                <h3 class="font-semibold text-white mb-4 flex items-center gap-2">
+                    <i class="ph ph-gauge text-red-400"></i> Network Threat Level
+                </h3>
+                <div class="flex items-center justify-center mb-3">
+                    <div class="score-ring">
+                        <svg width="120" height="120" viewBox="0 0 120 120">
+                            <circle cx="60" cy="60" r="50" fill="none" stroke="#1e293b" stroke-width="10"/>
+                            <circle id="threat-ring" cx="60" cy="60" r="50" fill="none" stroke="var(--safe)" stroke-width="10"
+                                stroke-dasharray="314" stroke-dashoffset="314" stroke-linecap="round"
+                                style="transition: stroke-dashoffset 1s ease, stroke 0.5s;"/>
+                        </svg>
+                        <span id="threat-pct" class="score-value" style="color:var(--safe)">0%</span>
+                    </div>
+                </div>
+                <p id="threat-label" class="text-center text-sm font-semibold text-gray-400">No data loaded</p>
+            </div>
+ 
+            <!-- Top 5 risky nodes -->
+            <div class="glass rounded-xl p-5 flex-1">
+                <h3 class="font-semibold text-white mb-3 flex items-center gap-2">
+                    <i class="ph ph-ranking text-red-400"></i> Top Risk Nodes
+                </h3>
+                <div id="top-risk-list" class="space-y-2">
+                    <p class="text-xs text-gray-600 text-center py-4">Awaiting data...</p>
+                </div>
+            </div>
+        </div>
+    </div>
+ 
+    <!-- Full account table -->
+    <div class="glass rounded-xl p-5 mt-6">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-white flex items-center gap-2">
+                <i class="ph ph-table text-blue-400"></i> All Accounts Intelligence
+            </h3>
+            <input type="text" id="table-search" placeholder="Search account..." onkeyup="filterTable()" class="bg-gray-900/60 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-white outline-none focus:border-cyan-500 w-48">
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+                <thead>
+                    <tr class="border-b border-gray-800 text-xs text-gray-400 uppercase">
+                        <th class="pb-3 text-left px-2">Account</th>
+                        <th class="pb-3 text-left px-2">Bank</th>
+                        <th class="pb-3 text-left px-2">Holder</th>
+                        <th class="pb-3 text-left px-2">Balance</th>
+                        <th class="pb-3 text-left px-2">Role</th>
+                        <th class="pb-3 text-left px-2">Txns</th>
+                        <th class="pb-3 text-left px-2">Risk Score</th>
+                        <th class="pb-3 text-left px-2">Status</th>
+                        <th class="pb-3 text-left px-2">Action</th>
+                    </tr>
+                </thead>
+                <tbody id="accounts-table-body" class="divide-y divide-gray-800/50">
+                    <tr><td colspan="9" class="text-center text-gray-600 py-8 text-sm"><i class="ph ph-database text-2xl block mb-2"></i>No accounts loaded</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
-
-<!-- GRAPH -->
-<div id="network" class="bg-gray-900 flex items-center justify-center text-gray-500">
-    <div id="empty">No Data Loaded</div>
+ 
+<!-- ─── DATA INGESTION TAB ─── -->
+<div id="tab0" class="tab-content p-6 max-w-7xl mx-auto">
+    <div class="mb-6">
+        <h2 class="text-2xl font-bold text-white">Data Ingestion Engine</h2>
+        <p class="text-gray-400 text-sm mt-1">Upload bank logs or extract entities from FIR text using AI.</p>
+    </div>
+ 
+    <div id="staging-area" class="glass rounded-xl p-6 mb-6 hidden border border-cyan-500/30">
+        <div class="flex justify-between items-center mb-3">
+            <h3 class="font-bold text-white flex items-center gap-2"><i class="ph ph-funnel text-cyan-400"></i> Dataset Staged</h3>
+            <span class="badge badge-info"><span id="staging-count">0</span> Records</span>
+        </div>
+        <div class="flex gap-3 mb-4">
+            <input type="text" id="ai-filter-query" placeholder="e.g. 'Only high-risk over ₹50,000'" class="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white outline-none focus:border-purple-500">
+            <button onclick="applyAiFilterAndIngest()" id="btn-ai-filter" class="bg-purple-600 hover:bg-purple-500 text-white px-5 py-2.5 rounded-lg text-sm font-bold transition-colors flex items-center gap-2">✨ Filter & Ingest</button>
+        </div>
+        <div class="flex justify-end gap-3">
+            <button onclick="cancelStaging()" class="text-gray-400 hover:text-white text-sm px-4 py-2">Cancel</button>
+            <button onclick="ingestAllStaged()" class="bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white px-5 py-2 rounded-lg text-sm font-medium flex items-center gap-2"><i class="ph ph-upload-simple"></i> Ingest All</button>
+        </div>
+    </div>
+ 
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="glass rounded-xl p-8 flex flex-col items-center justify-center border border-dashed border-gray-700 hover:border-cyan-500 transition-colors cursor-pointer group relative" onclick="document.getElementById('file-upload').click()" id="upload-zone">
+            <input type="file" id="file-upload" class="hidden" accept=".json,.csv,.xlsx,.xls" onchange="handleFileUpload(event)">
+            <div class="w-16 h-16 rounded-full bg-cyan-900/20 border border-cyan-500/20 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                <i class="ph ph-cloud-arrow-up text-3xl" style="color:var(--neon)"></i>
+            </div>
+            <h3 class="text-lg font-bold text-white mb-1">Upload Bank Records</h3>
+            <p class="text-xs text-gray-400 text-center mb-4">CSV / XLSX / JSON — SBI, HDFC, NPCI formats</p>
+            <div class="flex gap-2">
+                <span class="px-2 py-1 bg-gray-800 border border-gray-700 rounded text-xs mono text-gray-300">.CSV</span>
+                <span class="px-2 py-1 bg-gray-800 border border-gray-700 rounded text-xs mono text-gray-300">.XLSX</span>
+                <span class="px-2 py-1 bg-gray-800 border border-gray-700 rounded text-xs mono text-gray-300">.JSON</span>
+            </div>
+            <div id="upload-progress" class="absolute inset-0 rounded-xl hidden bg-gray-950/95 flex-col items-center justify-center p-8 z-10">
+                <div class="w-full max-w-xs">
+                    <div class="flex justify-between text-sm mb-2">
+                        <span style="color:var(--neon)" class="mono flex items-center gap-2"><i class="ph ph-spinner animate-spin"></i><span id="parsing-status">Parsing...</span></span>
+                        <span id="progress-text" class="text-white font-bold mono">0%</span>
+                    </div>
+                    <div class="w-full bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                        <div id="progress-bar" class="progress-bar-inner" style="width:0%"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+ 
+        <div class="glass rounded-xl p-6 flex flex-col">
+            <h3 class="font-semibold text-white border-b border-gray-800 pb-3 mb-4 flex items-center gap-2">
+                <i class="ph ph-sparkle text-purple-400"></i> AI FIR Parser
+            </h3>
+            <textarea id="nlp-input" rows="5" class="flex-1 bg-gray-900/50 border border-gray-700 focus:border-purple-500 rounded-lg p-3 text-sm text-white outline-none resize-none mb-4" placeholder="Paste victim complaint or FIR text... e.g. 'I transferred ₹15,000 to John Doe ACC_9911, then he sent ₹5000 to ACC_4444'"></textarea>
+            <button onclick="parseTextWithGemini()" id="btn-nlp-parse" class="bg-purple-600/20 border border-purple-500 hover:bg-purple-600 text-white px-4 py-2.5 rounded-lg text-sm font-medium transition-colors flex items-center justify-center gap-2">✨ Extract via Gemini AI</button>
+            <div id="nlp-error" class="text-red-400 text-xs mt-2 hidden"></div>
+        </div>
+    </div>
+ 
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="glass rounded-xl p-6">
+            <h3 class="font-semibold text-white border-b border-gray-800 pb-3 mb-4 flex items-center gap-2">
+                <i class="ph ph-magic-wand" style="color:var(--neon)"></i> Demo Scenario
+            </h3>
+            <button onclick="simulateUpload()" class="w-full bg-gray-800/50 hover:bg-gray-700 border border-gray-700 hover:border-cyan-500 rounded-lg p-4 text-left transition-all group flex justify-between items-center mb-4">
+                <div>
+                    <strong class="text-white block group-hover:text-cyan-400">Scenario A: ₹50k Scatter-Gather Smurfing</strong>
+                    <span class="text-xs text-gray-400">1 Victim → Primary Mule → 5 Layers → 1 Target</span>
+                </div>
+                <div class="w-8 h-8 rounded-full bg-cyan-900/30 flex items-center justify-center text-cyan-400 group-hover:bg-cyan-600 group-hover:text-white transition-colors"><i class="ph ph-play-fill"></i></div>
+            </button>
+            <div>
+                <label class="text-xs font-semibold text-gray-400 mb-2 block uppercase tracking-wider">Load from URL</label>
+                <div class="flex gap-2">
+                    <input type="url" id="external-url" placeholder="https://..." class="flex-1 bg-gray-900 border border-gray-700 rounded-lg p-2.5 text-sm text-white outline-none focus:border-cyan-500">
+                    <button onclick="fetchFromUrl()" class="bg-cyan-600 hover:bg-cyan-500 text-white px-4 py-2.5 rounded-lg text-sm font-medium">Fetch</button>
+                </div>
+            </div>
+        </div>
+        <div class="glass rounded-xl p-6 flex flex-col items-center justify-center text-center">
+            <p class="text-xs text-gray-500 uppercase tracking-wider font-semibold mb-2">Workspace</p>
+            <p class="text-5xl font-bold mono mb-1" style="color:var(--neon)"><span id="record-count">0</span></p>
+            <p class="text-gray-500 text-sm mb-6">records loaded</p>
+            <button onclick="clearData()" class="px-5 py-2.5 bg-red-900/20 text-red-400 hover:bg-red-900/40 border border-red-900/50 rounded-lg text-sm flex items-center gap-2">
+                <i class="ph ph-trash"></i> Purge Data
+            </button>
+        </div>
+    </div>
 </div>
-
-<!-- DETAILS -->
-<div id="details" class="mt-6 bg-gray-900 p-4 rounded hidden">
-<h2 class="text-xl font-bold mb-2">Node Details</h2>
-<p id="nodeId"></p>
-<p id="totalIn"></p>
-<p id="totalOut"></p>
+ 
+<!-- ─── GRAPH TAB ─── -->
+<div id="tab1" class="tab-content" style="position:relative; height:calc(100vh - 110px);">
+    <div id="network-container" class="absolute inset-0" style="background:#030712;"></div>
+ 
+    <!-- Controls overlay -->
+    <div class="absolute top-4 left-4 z-10 glass p-2 rounded-lg flex flex-col gap-2">
+        <button onclick="network && network.fit()" class="w-10 h-10 flex items-center justify-center rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 transition-colors" title="Fit view"><i class="ph ph-corners-out text-lg"></i></button>
+        <button onclick="switchTab('tab-dashboard')" class="w-10 h-10 flex items-center justify-center rounded-lg bg-gray-800 hover:bg-gray-700 text-gray-300 transition-colors" title="Dashboard"><i class="ph ph-chart-pie text-lg"></i></button>
+    </div>
+ 
+    <!-- Legend -->
+    <div class="absolute bottom-4 left-4 z-10 glass p-3 rounded-lg flex flex-wrap gap-4 text-xs font-medium">
+        <span class="flex items-center gap-2"><div class="w-3 h-3 rounded-full" style="background:var(--safe);box-shadow:0 0 8px var(--safe)"></div>Safe</span>
+        <span class="flex items-center gap-2"><div class="w-3 h-3 rounded-full" style="background:var(--neon);box-shadow:0 0 8px var(--neon)"></div>Victim</span>
+        <span class="flex items-center gap-2"><div class="w-3 h-3 rounded-full" style="background:var(--warning);box-shadow:0 0 8px var(--warning)"></div>Mule</span>
+        <span class="flex items-center gap-2"><div class="w-3 h-3 rounded-full" style="background:var(--danger);box-shadow:0 0 8px var(--danger)"></div>Critical</span>
+    </div>
+    <div class="absolute bottom-4 right-4 z-10 glass p-2 rounded-lg text-xs text-gray-400 max-w-xs">
+        <i class="ph ph-cursor-click text-cyan-400"></i> Click any node for full account details
+    </div>
 </div>
-
+ 
+<!-- ─── SANKEY TAB ─── -->
+<div id="tab2" class="tab-content p-6 max-w-7xl mx-auto">
+    <h2 class="text-2xl font-bold text-white mb-6">Macro Flow Intelligence</h2>
+    <div class="grid grid-cols-3 gap-4 mb-6">
+        <div class="stat-card border-l-2 border-l-cyan-500">
+            <p class="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">Total Volume</p>
+            <p class="text-3xl font-bold text-white mono" id="stat-total-vol">₹ 0</p>
+        </div>
+        <div class="stat-card border-l-2 border-l-yellow-500">
+            <p class="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">In Transit</p>
+            <p class="text-3xl font-bold mono" style="color:var(--warning)" id="stat-mule-vol">₹ 0</p>
+        </div>
+        <div class="stat-card border-l-2 border-l-red-500">
+            <p class="text-xs text-gray-400 uppercase font-bold tracking-wider mb-1">Cashed Out</p>
+            <p class="text-3xl font-bold mono" style="color:var(--danger)" id="stat-target-vol">₹ 0</p>
+        </div>
+    </div>
+    <div class="glass rounded-xl p-6 h-[550px] flex flex-col">
+        <h3 class="font-semibold text-white mb-4">Sankey Distribution Diagram</h3>
+        <div id="sankey-container" class="flex-1 rounded-lg" style="background:#0a0f1e;border:1px solid #1a2235;"></div>
+    </div>
+</div>
+ 
+<!-- ─── COMPLIANCE TAB ─── -->
+<div id="tab3" class="tab-content p-6 max-w-7xl mx-auto">
+    <h2 class="text-2xl font-bold text-white mb-6">Action & Compliance Center</h2>
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+        <div class="glass rounded-xl p-6">
+            <h3 class="font-semibold text-white mb-2 flex items-center gap-2"><i class="ph ph-file-text text-purple-400"></i> SAR Generator</h3>
+            <p class="text-sm text-gray-400 mb-4">Generate executive Suspicious Activity Report for magistrate.</p>
+            <button onclick="generateMasterSAR()" id="btn-master-sar" class="w-full py-2.5 bg-purple-600/20 hover:bg-purple-600 border border-purple-500 rounded-lg text-white font-medium transition-colors mb-4 flex justify-center items-center gap-2">✨ Generate Master SAR</button>
+            <div id="sar-result-area" class="hidden bg-gray-900/80 border border-gray-700 p-4 rounded-lg text-sm text-gray-300 mono leading-relaxed max-h-64 overflow-y-auto whitespace-pre-wrap"></div>
+        </div>
+        <div class="glass rounded-xl p-6">
+            <h3 class="font-semibold text-white mb-2 flex items-center gap-2"><i class="ph ph-scales" style="color:var(--neon)"></i> Pro-Rata Simulator</h3>
+            <p class="text-sm text-gray-400 mb-4">Proportional refund calculation per MHA guidelines.</p>
+            <input type="number" id="pro-rata-input" value="15000" class="w-full bg-black/50 border border-gray-700 rounded p-2.5 text-white outline-none focus:border-cyan-500 mb-3">
+            <button onclick="calculateProRata()" class="w-full py-2.5 bg-cyan-600 hover:bg-cyan-500 rounded-lg text-white font-medium mb-3">Calculate Distribution</button>
+            <div id="pro-rata-result" class="hidden bg-emerald-900/20 border border-emerald-500/30 p-4 rounded-lg">
+                <p class="text-emerald-400 font-semibold mb-2 text-sm flex items-center gap-2"><i class="ph ph-check-circle"></i> Distribution Generated</p>
+                <div class="text-sm text-gray-300 space-y-2 mono" id="pro-rata-list"></div>
+            </div>
+        </div>
+    </div>
+    <div class="glass rounded-xl p-6 h-72 flex flex-col">
+        <h3 class="font-semibold text-white mb-1 flex items-center gap-2"><i class="ph ph-lock-key text-red-400"></i> Immutable Audit Log</h3>
+        <p class="text-xs text-gray-400 mb-3">Rule 6 — DPDP Act compliant action tracking.</p>
+        <div class="flex-1 overflow-y-auto bg-black/30 rounded-lg border border-gray-800">
+            <table class="w-full text-left text-sm">
+                <thead class="bg-gray-900/80 text-gray-400 text-xs uppercase sticky top-0">
+                    <tr><th class="px-4 py-3">Timestamp</th><th class="px-4 py-3">Action</th><th class="px-4 py-3">Target</th></tr>
+                </thead>
+                <tbody id="audit-table-body" class="text-gray-300 divide-y divide-gray-800/50"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+ 
+</main>
+ 
+<!-- ════════════════ RICH NODE DETAIL PANEL ════════════════ -->
+<div id="node-detail-panel" class="scan-effect">
+    <!-- Header -->
+    <div class="p-5 border-b border-gray-800/80 bg-black/30 shrink-0">
+        <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center gap-2">
+                <div class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></div>
+                <span class="text-xs mono text-gray-400 uppercase tracking-wider">DPDP — Masked View</span>
+            </div>
+            <button onclick="closeNodePanel()" class="text-gray-500 hover:text-white w-8 h-8 flex items-center justify-center rounded-lg hover:bg-gray-800 transition-colors"><i class="ph ph-x"></i></button>
+        </div>
+        <div class="flex items-start gap-3">
+            <div id="panel-avatar" class="w-12 h-12 rounded-xl flex items-center justify-center text-lg font-bold shrink-0" style="background:rgba(255,59,92,0.15);color:var(--danger);border:1px solid rgba(255,59,92,0.3)">?</div>
+            <div>
+                <h3 class="text-xl font-bold text-white mono" id="panel-acc-masked">ACC_****</h3>
+                <p class="text-xs text-gray-400" id="panel-bank-name">National Bank Ltd.</p>
+            </div>
+            <div id="panel-status-badge" class="ml-auto"></div>
+        </div>
+    </div>
+ 
+    <!-- Scrollable content -->
+    <div class="flex-1 overflow-y-auto p-5 space-y-5">
+ 
+        <!-- Risk Score Ring + XAI -->
+        <div class="flex gap-4 items-center">
+            <div class="score-ring shrink-0">
+                <svg width="90" height="90" viewBox="0 0 90 90">
+                    <circle cx="45" cy="45" r="38" fill="none" stroke="#1e293b" stroke-width="8"/>
+                    <circle id="panel-ring" cx="45" cy="45" r="38" fill="none" stroke="var(--safe)" stroke-width="8"
+                        stroke-dasharray="239" stroke-dashoffset="239" stroke-linecap="round"
+                        style="transform:rotate(-90deg);transform-origin:center;transition:all 0.8s ease;"/>
+                </svg>
+                <span id="panel-score" class="score-value" style="font-size:20px;color:var(--safe)">0</span>
+            </div>
+            <div class="flex-1">
+                <p class="text-xs text-gray-400 mb-1">Composite Risk Score</p>
+                <p id="panel-action-label" class="text-sm font-bold text-white mb-2">Safe</p>
+                <div class="space-y-2">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1"><span class="text-gray-400">Velocity</span><span id="xai-v" class="mono" style="color:var(--neon)">0%</span></div>
+                        <div class="w-full bg-gray-800 h-1 rounded-full"><div id="xai-v-bar" class="h-1 rounded-full" style="width:0%;background:var(--neon);transition:width 0.7s ease;"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1"><span class="text-gray-400">Fragmentation</span><span id="xai-f" class="mono" style="color:var(--warning)">0%</span></div>
+                        <div class="w-full bg-gray-800 h-1 rounded-full"><div id="xai-f-bar" class="h-1 rounded-full" style="width:0%;background:var(--warning);transition:width 0.7s ease;"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-xs mb-1"><span class="text-gray-400">Pattern Density</span><span id="xai-p" class="mono" style="color:var(--purple)">0%</span></div>
+                        <div class="w-full bg-gray-800 h-1 rounded-full"><div id="xai-p-bar" class="h-1 rounded-full" style="width:0%;background:var(--purple);transition:width 0.7s ease;"></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+ 
+        <!-- Full Account Details Card -->
+        <div class="rounded-xl p-4" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.12);">
+            <h4 class="text-xs uppercase font-bold text-gray-400 tracking-wider mb-3 flex items-center gap-2">
+                <i class="ph ph-identification-card" style="color:var(--neon)"></i> Full Account Intelligence
+            </h4>
+            <div class="space-y-2.5">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-gray-500">Account Number</span>
+                    <span class="mono text-sm text-white font-semibold" id="panel-acc-full">—</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-gray-500">Account Holder</span>
+                    <span class="text-sm text-white" id="panel-holder">—</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-gray-500">Bank Name</span>
+                    <span class="text-sm text-white" id="panel-bank">—</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-gray-500">IFSC Code</span>
+                    <span class="mono text-sm text-gray-300" id="panel-ifsc">—</span>
+                </div>
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-gray-500">Account Type</span>
+                    <span class="text-sm text-gray-300" id="panel-acc-type">—</span>
+                </div>
+                <div class="border-t border-gray-800 pt-2.5">
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs text-gray-500">Current Balance</span>
+                        <span class="mono text-base font-bold" id="panel-balance" style="color:var(--safe)">₹ 0</span>
+                    </div>
+                    <div class="flex justify-between items-center mt-1.5">
+                        <span class="text-xs text-gray-500">Total Credited</span>
+                        <span class="mono text-sm text-green-400" id="panel-credited">₹ 0</span>
+                    </div>
+                    <div class="flex justify-between items-center mt-1.5">
+                        <span class="text-xs text-gray-500">Total Debited</span>
+                        <span class="mono text-sm text-red-400" id="panel-debited">₹ 0</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+ 
+        <!-- Transaction Summary -->
+        <div class="rounded-xl p-4" style="background:rgba(168,85,247,0.04);border:1px solid rgba(168,85,247,0.15);">
+            <h4 class="text-xs uppercase font-bold text-gray-400 tracking-wider mb-3 flex items-center gap-2">
+                <i class="ph ph-arrows-left-right text-purple-400"></i> Transaction Summary
+            </h4>
+            <div class="grid grid-cols-3 gap-3 text-center">
+                <div>
+                    <p class="text-xl font-bold mono text-white" id="panel-in-count">0</p>
+                    <p class="text-xs text-gray-500">Incoming</p>
+                </div>
+                <div>
+                    <p class="text-xl font-bold mono text-white" id="panel-out-count">0</p>
+                    <p class="text-xs text-gray-500">Outgoing</p>
+                </div>
+                <div>
+                    <p class="text-xl font-bold mono text-white" id="panel-total-count">0</p>
+                    <p class="text-xs text-gray-500">Total Txns</p>
+                </div>
+            </div>
+        </div>
+ 
+        <!-- Recent Transactions -->
+        <div>
+            <h4 class="text-xs uppercase font-bold text-gray-400 tracking-wider mb-3 flex items-center gap-2">
+                <i class="ph ph-clock-counter-clockwise text-gray-400"></i> Recent Transactions
+            </h4>
+            <div id="panel-recent-txns" class="space-y-2"></div>
+        </div>
+ 
+        <!-- Gemini AI Box -->
+        <div class="rounded-xl p-4" style="background:rgba(0,212,255,0.04);border:1px solid rgba(0,212,255,0.12);">
+            <h4 class="text-sm font-semibold flex items-center gap-2 mb-3" style="color:var(--neon)">
+                <i class="ph ph-sparkle"></i> Forensic AI Analysis
+            </h4>
+            <div id="ai-response-area" class="text-sm text-gray-300 mb-3 hidden bg-black/30 p-3 rounded border border-gray-700 mono leading-relaxed max-h-40 overflow-y-auto"></div>
+            <button onclick="explainRiskWithAI()" id="btn-ai-explain" class="w-full py-2 bg-cyan-600/20 hover:bg-cyan-600 border border-cyan-500 rounded-lg text-white text-sm font-medium transition-colors flex items-center justify-center gap-2 mb-2">✨ Legal Justification</button>
+            <button onclick="generateKYCRequest()" id="btn-ai-kyc" class="w-full py-2 bg-teal-600/20 hover:bg-teal-600 border border-teal-500 rounded-lg text-white text-sm font-medium transition-colors flex items-center justify-center gap-2">✨ Draft KYC Request</button>
+        </div>
+ 
+        <!-- Freeze Button -->
+        <button onclick="triggerFreeze()" id="btn-freeze" class="w-full py-3 rounded-xl text-white font-bold transition-all flex justify-center items-center gap-2 hidden" style="background:var(--danger);box-shadow:0 0 20px rgba(255,59,92,0.4);">
+            <i class="ph ph-lock-key"></i> Execute Sec 106 Auto-Freeze
+        </button>
+    </div>
+</div>
+ 
+<!-- Floating AI Copilot -->
+<div id="ai-copilot-btn" class="fixed bottom-6 right-6 z-50">
+    <button onclick="toggleCopilot()" class="text-white w-14 h-14 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-lg" style="background:var(--purple);box-shadow:0 0 20px rgba(168,85,247,0.5);">
+        <i class="ph ph-robot text-2xl"></i>
+    </button>
+</div>
+ 
+<div id="ai-copilot-window" class="fixed bottom-24 right-6 w-96 h-[480px] glass-bright rounded-xl z-50 flex flex-col hidden shadow-2xl border border-purple-500/30">
+    <div class="p-4 border-b border-gray-800 bg-black/40 flex justify-between items-center rounded-t-xl">
+        <div class="flex items-center gap-2 font-bold" style="color:var(--purple)"><i class="ph ph-robot text-xl"></i> Forensic AI Copilot</div>
+        <button onclick="toggleCopilot()" class="text-gray-400 hover:text-white"><i class="ph ph-x text-lg"></i></button>
+    </div>
+    <div id="copilot-chat" class="flex-1 overflow-y-auto p-4 space-y-3 text-sm">
+        <div class="bg-gray-800/80 p-3 rounded-lg rounded-tl-none border border-gray-700 text-gray-300 w-5/6">Hello Investigator. Ask me anything about the current transaction network or request draft notices.</div>
+    </div>
+    <div class="p-3 border-t border-gray-800 flex gap-2">
+        <input type="text" id="copilot-input" placeholder="Ask AI..." class="flex-1 bg-gray-900 border border-gray-700 focus:border-purple-500 rounded-lg p-2.5 text-white outline-none text-sm" onkeypress="if(event.key==='Enter') sendCopilotMessage()">
+        <button onclick="sendCopilotMessage()" class="text-white p-2.5 rounded-lg transition-colors flex items-center" style="background:var(--purple);"><i class="ph ph-paper-plane-right text-lg"></i></button>
+    </div>
+</div>
+ 
+<!-- ════════════════ SCRIPTS ════════════════ -->
 <script>
-
-let network;
-let transactions = [];
-let nodeMap = new Map();
-
-// DEMO DATA
-function loadDemo() {
-
-document.getElementById("empty").style.display="none";
-
-transactions = [
-{source:"Victim", target:"Mule1", amount:50000},
-{source:"Mule1", target:"Mule2", amount:20000},
-{source:"Mule1", target:"Mule3", amount:30000},
-{source:"Mule2", target:"Fraudster", amount:20000},
-{source:"Mule3", target:"Fraudster", amount:30000}
-];
-
-buildGraph();
+// === GLOBAL STATE ===
+let network = null;
+let globalTransactions = [];
+let stagedData = [];
+let nodeDataMap = new Map();
+let currentNodeSelection = null;
+const apiKey = "";
+ 
+// Mock data generators for rich node panel
+const BANKS = ["State Bank of India","HDFC Bank","ICICI Bank","Axis Bank","Punjab National Bank","Canara Bank","Union Bank","Bank of Baroda","Kotak Mahindra Bank","Yes Bank"];
+const IFSC_PREFIXES = ["SBIN","HDFC","ICIC","UTIB","PUNB","CNRB","UBIN","BARB","KKBK","YESB"];
+const ACC_TYPES = ["Savings Account","Current Account","Salary Account","NRE Account","Zero Balance"];
+const NAMES = ["Ravi Kumar","Priya Sharma","Mohammed Azhar","Sunita Devi","Arjun Reddy","Kavitha Nair","Suresh Patel","Anitha Rao","Deepak Singh","Meena Krishnan"];
+ 
+function getMockAccountData(nodeId) {
+    const seed = nodeId.split('').reduce((a,c)=>a+c.charCodeAt(0),0);
+    const idx = seed % BANKS.length;
+    const nameIdx = seed % NAMES.length;
+    const typeIdx = seed % ACC_TYPES.length;
+    const accNum = (seed * 7919 % 9000000000 + 1000000000).toString();
+    const ifsc = IFSC_PREFIXES[idx] + "0" + (seed % 900 + 100).toString().padStart(6,'0');
+    return {
+        bankName: BANKS[idx],
+        holderName: NAMES[nameIdx],
+        accNumber: accNum,
+        ifsc: ifsc,
+        accType: ACC_TYPES[typeIdx]
+    };
 }
-
-// FILE UPLOAD
-function uploadFile(event) {
-const file = event.target.files[0];
-if(!file) return;
-
-const reader = new FileReader();
-
-reader.onload = function(e){
-try {
-transactions = JSON.parse(e.target.result);
-document.getElementById("empty").style.display="none";
-buildGraph();
-} catch {
-alert("Invalid JSON file");
+ 
+// === API ===
+async function callGeminiAPI(prompt, systemInstruction="", expectJson=false) {
+    if (!apiKey) throw new Error("API key not configured.");
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+    const payload = { contents:[{parts:[{text:prompt}]}] };
+    if (systemInstruction) payload.systemInstruction = {parts:[{text:systemInstruction}]};
+    if (expectJson) {
+        payload.generationConfig = {
+            responseMimeType:"application/json",
+            responseSchema:{type:"ARRAY",items:{type:"OBJECT",properties:{source:{type:"STRING"},target:{type:"STRING"},amount:{type:"NUMBER"}},required:["source","target","amount"]}}
+        };
+    }
+    let retries=5, delay=1000;
+    while(retries>0){
+        try{
+            const r = await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+            if(!r.ok){const e=await r.json();throw new Error(`${r.status} - ${e.error?.message}`);}
+            const d = await r.json();
+            return d.candidates?.[0]?.content?.parts?.[0]?.text;
+        }catch(e){
+            retries--;
+            if(retries===0) throw e;
+            await new Promise(r=>setTimeout(r,delay));
+            delay*=2;
+        }
+    }
 }
+ 
+// === UTILITIES ===
+function switchTab(id) {
+    document.querySelectorAll('.tab-content').forEach(e=>e.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(e=>e.classList.remove('active'));
+    document.getElementById(id).classList.add('active');
+    const btn = document.getElementById('btn-'+id);
+    if(btn) btn.classList.add('active');
+    if(id==='tab1' && network) network.fit();
+    if(id==='tab2') drawSankey();
+    if(id==='tab-dashboard') refreshDashboard();
+}
+ 
+function maskID(id) {
+    if(!id) return "UNKNOWN";
+    const s = String(id);
+    if(s.length<=4) return s;
+    return s.substring(0,4)+"_****"+s.slice(-3);
+}
+ 
+function formatInr(val) {
+    return "₹"+parseFloat(val||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+}
+ 
+function addAuditLog(target, action) {
+    const tbody = document.getElementById('audit-table-body');
+    if(!tbody) return;
+    const t = new Date().toISOString().replace('T',' ').substring(0,19);
+    const tr = document.createElement('tr');
+    tr.className="data-row";
+    tr.innerHTML=`<td class="px-4 py-2.5 mono text-xs text-gray-500">${t}</td><td class="px-4 py-2.5" style="color:var(--neon)">${action}</td><td class="px-4 py-2.5 mono">${maskID(target)}</td>`;
+    tbody.prepend(tr);
+}
+ 
+function updateRecordCount() {
+    document.getElementById('record-count').innerText = globalTransactions.length.toLocaleString();
+}
+ 
+// === DASHBOARD REFRESH ===
+function refreshDashboard() {
+    if(nodeDataMap.size === 0) return;
+ 
+    let criticalCount=0, muleCount=0, victimCount=0, totalVol=0;
+    nodeDataMap.forEach(n=>{
+        if(n.finalScore>85) criticalCount++;
+        if(n.outDegree>2 && n.inDegree>0) muleCount++;
+        if(n.inDegree===0 && n.outDegree>0) victimCount++;
+    });
+    globalTransactions.forEach(t=>totalVol+=t.amount);
+ 
+    // KPIs
+    animateNumber('kpi-nodes', nodeDataMap.size);
+    animateNumber('kpi-critical', criticalCount);
+    animateNumber('kpi-mules', muleCount);
+    animateNumber('kpi-victims', victimCount);
+    document.getElementById('kpi-volume').innerText = formatInr(totalVol);
+ 
+    // Threat gauge
+    const avgScore = Array.from(nodeDataMap.values()).reduce((a,n)=>a+n.finalScore,0)/nodeDataMap.size;
+    const pct = Math.round(avgScore);
+    const circumference = 314;
+    const offset = circumference - (pct/100)*circumference;
+    const ring = document.getElementById('threat-ring');
+    const pctEl = document.getElementById('threat-pct');
+    let color = 'var(--safe)';
+    if(pct>85) color='var(--danger)';
+    else if(pct>60) color='var(--warning)';
+    else if(pct>30) color='var(--neon)';
+    ring.style.strokeDashoffset = offset;
+    ring.style.stroke = color;
+    pctEl.innerText = pct+'%';
+    pctEl.style.color = color;
+    document.getElementById('threat-label').innerText = pct>85?'CRITICAL THREAT':pct>60?'HIGH RISK':pct>30?'MODERATE':'LOW THREAT';
+ 
+    // Heatmap
+    buildHeatmap();
+ 
+    // Top risk list
+    buildTopRiskList();
+ 
+    // Accounts table
+    buildAccountsTable();
+}
+ 
+function animateNumber(id, target) {
+    const el = document.getElementById(id);
+    if(!el) return;
+    let current = 0;
+    const step = Math.ceil(target/20);
+    const timer = setInterval(()=>{
+        current = Math.min(current+step, target);
+        el.innerText = current.toLocaleString();
+        if(current>=target) clearInterval(timer);
+    },40);
+}
+ 
+function buildHeatmap() {
+    const grid = document.getElementById('heatmap-grid');
+    grid.innerHTML='';
+    const nodes = Array.from(nodeDataMap.values()).sort((a,b)=>b.finalScore-a.finalScore);
+ 
+    nodes.forEach((node,i) => {
+        let bg, border, textColor;
+        if(node.finalScore>85){bg='rgba(255,59,92,0.15)';border='rgba(255,59,92,0.5)';textColor='var(--danger)';}
+        else if(node.finalScore>60){bg='rgba(255,184,0,0.12)';border='rgba(255,184,0,0.4)';textColor='var(--warning)';}
+        else if(node.finalScore>30){bg='rgba(0,212,255,0.1)';border='rgba(0,212,255,0.3)';textColor='var(--neon)';}
+        else{bg='rgba(0,229,160,0.08)';border='rgba(0,229,160,0.3)';textColor='var(--safe)';}
+ 
+        const cell = document.createElement('div');
+        cell.className='heatmap-cell rounded-xl p-3 animate-fadeUp';
+        cell.style.cssText=`background:${bg};border:1px solid ${border};animation-delay:${i*0.03}s`;
+        cell.innerHTML=`
+            <div class="text-xs mono font-bold truncate" style="color:${textColor}">${maskID(node.id)}</div>
+            <div class="text-xl font-bold mono mt-1" style="color:${textColor}">${node.finalScore}</div>
+            <div class="text-xs text-gray-500 truncate">${node.action}</div>
+            <div class="mt-2 h-1 rounded-full bg-gray-800"><div class="risk-bar" style="width:${node.finalScore}%;background:${textColor};"></div></div>
+        `;
+        cell.addEventListener('click',()=>{ switchTab('tab1'); setTimeout(()=>openNodePanel(node.id),300); });
+        grid.appendChild(cell);
+    });
+}
+ 
+function buildTopRiskList() {
+    const list = document.getElementById('top-risk-list');
+    const top5 = Array.from(nodeDataMap.values()).sort((a,b)=>b.finalScore-a.finalScore).slice(0,5);
+    list.innerHTML = top5.map((n,i)=>{
+        let color = n.finalScore>85?'var(--danger)':n.finalScore>60?'var(--warning)':'var(--neon)';
+        return `<div class="flex items-center gap-3 p-2 rounded-lg hover:bg-white/5 cursor-pointer transition-colors" onclick="switchTab('tab1');setTimeout(()=>openNodePanel('${n.id}'),300)">
+            <span class="text-xs text-gray-600 mono w-4">${i+1}</span>
+            <div class="flex-1 min-w-0">
+                <p class="text-sm font-semibold text-white mono truncate">${maskID(n.id)}</p>
+                <p class="text-xs text-gray-500">${n.action}</p>
+            </div>
+            <span class="text-sm font-bold mono" style="color:${color}">${n.finalScore}</span>
+        </div>`;
+    }).join('');
+}
+ 
+function buildAccountsTable() {
+    const tbody = document.getElementById('accounts-table-body');
+    const nodes = Array.from(nodeDataMap.values()).sort((a,b)=>b.finalScore-a.finalScore);
+    tbody.innerHTML = nodes.map(n=>{
+        const mock = getMockAccountData(n.id);
+        let badgeClass='badge-safe', scoreColor='var(--safe)';
+        if(n.finalScore>85){badgeClass='badge-danger';scoreColor='var(--danger)';}
+        else if(n.finalScore>60){badgeClass='badge-warning';scoreColor='var(--warning)';}
+        else if(n.finalScore>30){badgeClass='badge-info';scoreColor='var(--neon)';}
+        const totalIn = n.txnsIn.reduce((a,b)=>a+b,0);
+        const totalOut = n.txnsOut.reduce((a,b)=>a+b,0);
+        return `<tr class="data-row cursor-pointer" onclick="openNodePanel('${n.id}')">
+            <td class="px-3 py-3 mono text-sm text-white font-semibold">${maskID(n.id)}</td>
+            <td class="px-3 py-3 text-sm text-gray-300">${mock.bankName.split(' ')[0]}</td>
+            <td class="px-3 py-3 text-sm text-gray-300">${mock.holderName}</td>
+            <td class="px-3 py-3 mono text-sm" style="color:var(--safe)">${formatInr(Math.max(0,n.balance))}</td>
+            <td class="px-3 py-3 text-xs text-gray-400">${n.action}</td>
+            <td class="px-3 py-3 mono text-sm text-white">${n.inDegree+n.outDegree}</td>
+            <td class="px-3 py-3"><div class="flex items-center gap-2"><span class="mono text-sm font-bold" style="color:${scoreColor}">${n.finalScore}</span><div class="w-16 h-1.5 bg-gray-800 rounded-full"><div class="h-1.5 rounded-full" style="width:${n.finalScore}%;background:${scoreColor};"></div></div></div></td>
+            <td class="px-3 py-3"><span class="badge ${badgeClass}">${n.finalScore>85?'⚠ Critical':n.finalScore>60?'⚑ Lien':n.finalScore>30?'◎ Watch':'✓ Safe'}</span></td>
+            <td class="px-3 py-3"><button onclick="event.stopPropagation();openNodePanel('${n.id}')" class="text-xs px-3 py-1 rounded-lg border transition-colors" style="border-color:rgba(0,212,255,0.3);color:var(--neon);" onmouseenter="this.style.background='rgba(0,212,255,0.1)'" onmouseleave="this.style.background='transparent'">View</button></td>
+        </tr>`;
+    }).join('');
+}
+ 
+function filterTable() {
+    const q = document.getElementById('table-search').value.toLowerCase();
+    document.querySelectorAll('#accounts-table-body tr').forEach(tr=>{
+        tr.style.display = tr.innerText.toLowerCase().includes(q)?'':'none';
+    });
+}
+ 
+// === NODE DETAIL PANEL ===
+function openNodePanel(nodeId) {
+    currentNodeSelection = nodeId;
+    const data = nodeDataMap.get(nodeId);
+    if(!data) return;
+ 
+    const mock = getMockAccountData(nodeId);
+    const panel = document.getElementById('node-detail-panel');
+    panel.classList.add('open');
+ 
+    // Header
+    document.getElementById('panel-acc-masked').innerText = maskID(nodeId);
+    document.getElementById('panel-bank-name').innerText = mock.bankName;
+ 
+    // Avatar color by role
+    const avatar = document.getElementById('panel-avatar');
+    let avatarBg, avatarColor, initials;
+    if(data.finalScore>85){avatarBg='rgba(255,59,92,0.15)';avatarColor='var(--danger)';}
+    else if(data.finalScore>60){avatarBg='rgba(255,184,0,0.15)';avatarColor='var(--warning)';}
+    else if(data.inDegree===0){avatarBg='rgba(0,212,255,0.15)';avatarColor='var(--neon)';}
+    else{avatarBg='rgba(0,229,160,0.15)';avatarColor='var(--safe)';}
+    initials = mock.holderName.split(' ').map(w=>w[0]).join('').substring(0,2);
+    avatar.style.background=avatarBg; avatar.style.color=avatarColor; avatar.style.borderColor=avatarColor+'66';
+    avatar.innerText = initials;
+ 
+    // Status badge
+    let badgeClass='badge-safe', badgeLabel='Safe';
+    if(data.finalScore>85){badgeClass='badge-danger';badgeLabel='⚠ Critical';}
+    else if(data.finalScore>60){badgeClass='badge-warning';badgeLabel='⚑ Lien Mark';}
+    else if(data.inDegree===0){badgeClass='badge-info';badgeLabel='◉ Victim';}
+    document.getElementById('panel-status-badge').innerHTML=`<span class="badge ${badgeClass}">${badgeLabel}</span>`;
+ 
+    // Risk ring
+    const circumference = 239;
+    const offset = circumference - (data.finalScore/100)*circumference;
+    const ring = document.getElementById('panel-ring');
+    let rColor='var(--safe)';
+    if(data.finalScore>85)rColor='var(--danger)';
+    else if(data.finalScore>60)rColor='var(--warning)';
+    else if(data.finalScore>30)rColor='var(--neon)';
+    ring.style.strokeDashoffset = offset;
+    ring.style.stroke = rColor;
+    document.getElementById('panel-score').innerText = data.finalScore;
+    document.getElementById('panel-score').style.color = rColor;
+    document.getElementById('panel-action-label').innerText = data.action;
+ 
+    // XAI bars
+    document.getElementById('xai-v').innerText=data.xai.v+'%'; document.getElementById('xai-v-bar').style.width=data.xai.v+'%';
+    document.getElementById('xai-f').innerText=data.xai.f+'%'; document.getElementById('xai-f-bar').style.width=data.xai.f+'%';
+    document.getElementById('xai-p').innerText=data.xai.p+'%'; document.getElementById('xai-p-bar').style.width=data.xai.p+'%';
+ 
+    // Full account details
+    document.getElementById('panel-acc-full').innerText = data.accNumber || mock.accNumber;
+    document.getElementById('panel-holder').innerText = mock.holderName;
+    document.getElementById('panel-bank').innerText = mock.bankName;
+    document.getElementById('panel-ifsc').innerText = mock.ifsc;
+    document.getElementById('panel-acc-type').innerText = mock.accType;
+ 
+    const totalIn = data.txnsIn.reduce((a,b)=>a+b,0);
+    const totalOut = data.txnsOut.reduce((a,b)=>a+b,0);
+    document.getElementById('panel-balance').innerText = formatInr(Math.max(0, data.balance));
+    document.getElementById('panel-credited').innerText = formatInr(totalIn);
+    document.getElementById('panel-debited').innerText = formatInr(totalOut);
+ 
+    // Txn counts
+    document.getElementById('panel-in-count').innerText = data.inDegree;
+    document.getElementById('panel-out-count').innerText = data.outDegree;
+    document.getElementById('panel-total-count').innerText = data.inDegree+data.outDegree;
+ 
+    // Recent txns
+    const recentDiv = document.getElementById('panel-recent-txns');
+    const outTxns = globalTransactions.filter(t=>t.source===nodeId).slice(0,3);
+    const inTxns = globalTransactions.filter(t=>t.target===nodeId).slice(0,3);
+    const combined = [...outTxns.map(t=>({...t,dir:'out'})), ...inTxns.map(t=>({...t,dir:'in'}))].slice(0,5);
+    recentDiv.innerHTML = combined.length===0
+        ? '<p class="text-xs text-gray-600 text-center py-2">No transactions found</p>'
+        : combined.map(t=>`
+            <div class="flex items-center gap-3 p-2.5 rounded-lg" style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.05);">
+                <div class="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${t.dir==='out'?'text-red-400':'text-green-400'}" style="background:${t.dir==='out'?'rgba(255,59,92,0.12)':'rgba(0,229,160,0.12)'}">
+                    <i class="ph ph-arrow-${t.dir==='out'?'up-right':'down-left'} text-sm"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="text-xs text-gray-400 truncate">${t.dir==='out'?'To: '+maskID(t.target):'From: '+maskID(t.source)}</p>
+                </div>
+                <span class="mono text-sm font-bold ${t.dir==='out'?'text-red-400':'text-green-400'}">${t.dir==='out'?'-':'+'}${formatInr(t.amount)}</span>
+            </div>`).join('');
+ 
+    // Reset AI area
+    const aiArea = document.getElementById('ai-response-area');
+    aiArea.classList.add('hidden'); aiArea.innerHTML='';
+    document.getElementById('btn-ai-explain').innerHTML='✨ Legal Justification';
+    document.getElementById('btn-ai-kyc').innerHTML='✨ Draft KYC Request';
+ 
+    // Freeze button
+    document.getElementById('btn-freeze').classList.toggle('hidden', data.finalScore<=75);
+ 
+    addAuditLog(nodeId, "NODE_INTELLIGENCE_VIEWED");
+}
+ 
+function closeNodePanel() {
+    document.getElementById('node-detail-panel').classList.remove('open');
+    currentNodeSelection = null;
+}
+ 
+function triggerFreeze() {
+    if(!currentNodeSelection) return;
+    alert(`Section 106 BNSS Notice dispatched for ${maskID(currentNodeSelection)}.\n90-Day Tracker Initiated.`);
+    addAuditLog(currentNodeSelection, "SEC106_FREEZE_EXECUTED");
+    closeNodePanel();
+}
+ 
+// === DATA INGESTION ===
+function clearData() {
+    globalTransactions=[]; stagedData=[]; nodeDataMap.clear();
+    updateRecordCount();
+    if(network){network.destroy();network=null;}
+    ['stat-total-vol','stat-mule-vol','stat-target-vol'].forEach(id=>document.getElementById(id).innerText='₹ 0');
+    document.getElementById('sankey-container').innerHTML='';
+    cancelStaging(); addAuditLog("SYSTEM","WORKSPACE_PURGED");
+    refreshDashboard();
+}
+ 
+function runLoadingAnimation(callback) {
+    const zone=document.getElementById('upload-zone');
+    const prog=document.getElementById('upload-progress');
+    const bar=document.getElementById('progress-bar');
+    const txt=document.getElementById('progress-text');
+    const status=document.getElementById('parsing-status');
+    zone.style.opacity='0.4'; zone.style.pointerEvents='none';
+    prog.style.display='flex'; prog.classList.remove('hidden');
+    let p=0;
+    const statuses=["Extracting nodes...","Mapping XAI...","Scoring risk...","Rendering graph..."];
+    const iv=setInterval(()=>{
+        p+=Math.floor(Math.random()*15)+5; if(p>100)p=100;
+        bar.style.width=p+'%'; txt.innerText=p+'%';
+        status.innerText=statuses[Math.floor((p/100)*(statuses.length-1))];
+        if(p>=100){
+            clearInterval(iv);
+            addAuditLog("SYSTEM","INGESTION_COMPLETE");
+            setTimeout(()=>{
+                zone.style.opacity=''; zone.style.pointerEvents='';
+                prog.style.display='none'; prog.classList.add('hidden');
+                bar.style.width='0%';
+                callback(); switchTab('tab-dashboard');
+            },400);
+        }
+    },180);
+}
+ 
+function ingestAllStaged(){if(stagedData.length===0)return;globalTransactions=globalTransactions.concat(stagedData);updateRecordCount();cancelStaging();runLoadingAnimation(()=>executeXAI_Engine());}
+function cancelStaging(){stagedData=[];document.getElementById('staging-area').classList.add('hidden');document.getElementById('ai-filter-query').value='';}
+ 
+async function applyAiFilterAndIngest() {
+    const query=document.getElementById('ai-filter-query').value.trim();
+    if(!query||stagedData.length===0) return;
+    const btn=document.getElementById('btn-ai-filter');
+    btn.innerHTML='<i class="ph ph-spinner animate-spin"></i> Filtering...'; btn.disabled=true;
+    const sys="Return ONLY a raw JavaScript boolean expression for a filter function. Variable is 'txn'. No backticks.";
+    try{
+        let code=await callGeminiAPI(query,sys);
+        code=code.replace(/```[\w]*/g,'').replace(/```/g,'').trim();
+        const fn=new Function('txn',code);
+        const filtered=stagedData.filter(fn);
+        if(!filtered.length){alert("Filter removed all records. Adjust query.");return;}
+        globalTransactions=globalTransactions.concat(filtered);updateRecordCount();cancelStaging();runLoadingAnimation(()=>executeXAI_Engine());
+    }catch(e){alert("Filter failed: "+e.message);}
+    finally{btn.innerHTML='✨ Filter & Ingest';btn.disabled=false;}
+}
+ 
+async function parseTextWithGemini() {
+    const txt=document.getElementById('nlp-input').value.trim();
+    const errDiv=document.getElementById('nlp-error');
+    const btn=document.getElementById('btn-nlp-parse');
+    errDiv.classList.add('hidden');
+    if(!txt){errDiv.innerText="Paste text first.";errDiv.classList.remove('hidden');return;}
+    btn.innerHTML='<i class="ph ph-spinner animate-spin"></i> Parsing...';btn.disabled=true;
+    try{
+        const sys="Extract all financial transfers as source/target/amount array from the text.";
+        let data=JSON.parse(await callGeminiAPI(txt,sys,true));
+        data=data.map(t=>({source:String(t.source),target:String(t.target),amount:parseFloat(t.amount)||0})).filter(t=>t.amount>0);
+        if(!data.length) throw new Error("No transactions found.");
+        processRawParsedData(data,true);
+        document.getElementById('nlp-input').value='';
+        addAuditLog("GEMINI","EXTRACTED_TXNS_FROM_TEXT");
+    }catch(e){errDiv.innerText="Failed: "+e.message;errDiv.classList.remove('hidden');}
+    finally{btn.innerHTML='✨ Extract via Gemini AI';btn.disabled=false;}
+}
+ 
+function handleFileUpload(event) {
+    const file=event.target.files[0]; if(!file) return;
+    const ext=file.name.split('.').pop().toLowerCase();
+    if(ext==='xlsx'||ext==='xls'){
+        const r=new FileReader();r.onload=e=>{const d=new Uint8Array(e.target.result);const wb=XLSX.read(d,{type:'array'});processRawParsedData(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]),false);};r.readAsArrayBuffer(file);
+    }else if(ext==='csv'){
+        Papa.parse(file,{header:true,skipEmptyLines:true,complete:r=>processRawParsedData(r.data,false)});
+    }else if(ext==='json'){
+        const r=new FileReader();r.onload=e=>processRawParsedData(JSON.parse(e.target.result),false);r.readAsText(file);
+    }
+    event.target.value='';
+}
+ 
+async function fetchFromUrl(){
+    const url=document.getElementById('external-url').value; if(!url) return;
+    try{const r=await fetch(url);const ab=await r.arrayBuffer();
+        try{const wb=XLSX.read(new Uint8Array(ab),{type:'array'});const d=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);if(d.length)return processRawParsedData(d,false);}catch(e){}
+        const txt=new TextDecoder().decode(ab);
+        try{processRawParsedData(JSON.parse(txt),false);}catch(e){Papa.parse(txt,{header:true,skipEmptyLines:true,complete:r=>processRawParsedData(r.data,false)});}
+    }catch(e){alert("Fetch failed. Check CORS.");}
+}
+ 
+function processRawParsedData(raw, autoIngest=false){
+    try{
+        const parsed=raw.map(row=>{const v=Object.values(row);return{source:String(row.source||row.Source||row.sender||row.Sender||v[0]).trim(),target:String(row.target||row.Target||row.receiver||row.Receiver||v[1]).trim(),amount:parseFloat(row.amount||row.Amount||row.value||row.Value||v[2])||0};}).filter(t=>t.source&&t.target&&t.source!=="undefined"&&t.amount>0);
+        if(!parsed.length) throw new Error();
+        if(autoIngest){globalTransactions=globalTransactions.concat(parsed);updateRecordCount();runLoadingAnimation(()=>executeXAI_Engine());}
+        else{stagedData=parsed;document.getElementById('staging-count').innerText=stagedData.length;document.getElementById('staging-area').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});}
+    }catch(e){alert("Invalid data. Need source, target, amount columns.");}
+}
+ 
+function simulateUpload(){
+    processRawParsedData([
+        {source:"Victim_ACC_101",target:"Primary_Mule_A",amount:50000},
+        {source:"Primary_Mule_A",target:"Layer_Mule_1",amount:10000},
+        {source:"Primary_Mule_A",target:"Layer_Mule_2",amount:10000},
+        {source:"Primary_Mule_A",target:"Layer_Mule_3",amount:10000},
+        {source:"Primary_Mule_A",target:"Layer_Mule_4",amount:10000},
+        {source:"Primary_Mule_A",target:"Layer_Mule_5",amount:10000},
+        {source:"Layer_Mule_1",target:"Final_Target_X",amount:9900},
+        {source:"Layer_Mule_2",target:"Final_Target_X",amount:9900},
+        {source:"Layer_Mule_3",target:"Final_Target_X",amount:9900},
+        {source:"Layer_Mule_4",target:"Final_Target_X",amount:9900},
+        {source:"Layer_Mule_5",target:"Final_Target_X",amount:9900},
+        {source:"Normal_User1",target:"Normal_User2",amount:500},
+        {source:"Normal_User2",target:"Normal_User3",amount:1200}
+    ],true);
+}
+ 
+// === XAI ENGINE ===
+function executeXAI_Engine(){
+    nodeDataMap.clear();
+    let totalVol=0,totalMuleVol=0,totalTargetVol=0;
+    globalTransactions.forEach(txn=>{
+        totalVol+=txn.amount;
+        ['source','target'].forEach(k=>{if(!nodeDataMap.has(txn[k]))nodeDataMap.set(txn[k],{id:txn[k],inDegree:0,outDegree:0,balance:0,txnsOut:[],txnsIn:[]});});
+        const src=nodeDataMap.get(txn.source);const tgt=nodeDataMap.get(txn.target);
+        src.outDegree++;src.balance-=txn.amount;src.txnsOut.push(txn.amount);
+        tgt.inDegree++;tgt.balance+=txn.amount;tgt.txnsIn.push(txn.amount);
+    });
+ 
+    const visNodes=[];
+    nodeDataMap.forEach(node=>{
+        const totalTxns=node.inDegree+node.outDegree;
+        let vScore=Math.min(100,totalTxns*15);
+        let fScore=node.inDegree>0&&node.outDegree>0?Math.min(100,(node.outDegree/node.inDegree)*20):0;
+        const amounts=[...node.txnsOut,...node.txnsIn];
+        const counts={};amounts.forEach(a=>counts[a]=(counts[a]||0)+1);
+        const maxRepeat=Math.max(...Object.values(counts),0);
+        let pScore=maxRepeat>=3?Math.min(100,maxRepeat*20):0;
+ 
+        let composite=10,action="Safe",color=var_safe,shadowColor='rgba(0,229,160,0.5)',isTarget=false;
+        if(node.inDegree===0&&node.outDegree>0){composite=0;action="Victim Node";color=var_neon;shadowColor='rgba(0,212,255,0.5)';}
+        else if(node.outDegree>2&&node.inDegree>0){composite=Math.max(70,vScore*0.3+fScore*0.5+pScore*0.2);action="Mark Lien";color=var_warning;shadowColor='rgba(255,184,0,0.6)';totalMuleVol+=node.balance>0?node.balance:0;}
+        else if(node.inDegree>2&&node.outDegree===0){composite=Math.max(90,vScore*0.5+pScore*0.5);action="Immediate Freeze";color=var_danger;shadowColor='rgba(255,59,92,0.8)';isTarget=true;}
+        else if(node.inDegree>0&&node.outDegree>0){composite=45;action="Step-up Verif";color='#a855f7';shadowColor='rgba(168,85,247,0.5)';totalMuleVol+=node.balance>0?node.balance:0;}
+ 
+        if(isTarget) totalTargetVol+=node.balance;
+        node.finalScore=Math.round(composite);
+        node.xai={v:Math.round(vScore),f:Math.round(fScore),p:Math.round(pScore)};
+        node.action=action; node.color=color;
+        const mock=getMockAccountData(node.id);
+        node.accNumber=mock.accNumber;
+ 
+        visNodes.push({
+            id:node.id,
+            label:maskID(node.id),
+            color:{background:color,border:'rgba(255,255,255,0.3)',highlight:{background:color,border:'#fff'}},
+            shape:'dot', size:14+(node.finalScore/5),
+            borderWidth:2,
+            shadow:{enabled:true,color:shadowColor,size:node.finalScore>80?30:12,x:0,y:0},
+            font:{color:'#e2e8f0',size:12,face:'Space Grotesk',strokeWidth:3,strokeColor:'#030712'}
+        });
+    });
+ 
+    document.getElementById('stat-total-vol').innerText=formatInr(totalVol);
+    document.getElementById('stat-mule-vol').innerText=formatInr(totalMuleVol);
+    document.getElementById('stat-target-vol').innerText=formatInr(totalTargetVol);
+ 
+    const visEdges=globalTransactions.map(txn=>({
+        from:txn.source,to:txn.target,value:parseFloat(txn.amount),
+        title:formatInr(txn.amount),
+        color:{color:'rgba(0,212,255,0.15)',highlight:'rgba(0,212,255,0.8)'},
+        arrows:{to:{enabled:true,scaleFactor:0.5}},smooth:{type:'continuous'}
+    }));
+ 
+    renderNetwork(visNodes,visEdges);
+    refreshDashboard();
+}
+ 
+const var_neon='#00d4ff', var_danger='#ff3b5c', var_warning='#ffb800', var_safe='#00e5a0';
+ 
+function renderNetwork(nodes,edges){
+    const container=document.getElementById('network-container');
+    const data={nodes:new vis.DataSet(nodes),edges:new vis.DataSet(edges)};
+    const options={
+        physics:{barnesHut:{gravitationalConstant:-3500,centralGravity:0.1,springLength:160,springConstant:0.04},stabilization:{iterations:120}},
+        interaction:{hover:true,tooltipDelay:80}
+    };
+    if(network)network.destroy();
+    network=new vis.Network(container,data,options);
+    network.on("click",p=>{
+        if(p.nodes.length>0) openNodePanel(p.nodes[0]);
+        else closeNodePanel();
+    });
+}
+ 
+// === GEMINI AI ===
+async function explainRiskWithAI(){
+    if(!currentNodeSelection) return;
+    const node=nodeDataMap.get(currentNodeSelection);
+    const btn=document.getElementById('btn-ai-explain');
+    const aiArea=document.getElementById('ai-response-area');
+    btn.innerHTML='<i class="ph ph-spinner animate-spin"></i> Analyzing...';btn.disabled=true;
+    aiArea.classList.remove('hidden');aiArea.innerHTML='<div class="skeleton-load h-16 rounded w-full"></div>';
+    const sys="You are a senior forensic cyber intelligence AI for Indian Law Enforcement.";
+    const prompt=`Analyze node ${maskID(node.id)}: Score ${node.finalScore}/100, Velocity ${node.xai.v}, Fragmentation ${node.xai.f}, Pattern ${node.xai.p}, InDegree ${node.inDegree}, OutDegree ${node.outDegree}. Draft a 3-paragraph Section 106 Freezing Order Justification. No markdown bolding.`;
+    try{
+        const text=await callGeminiAPI(prompt,sys);
+        aiArea.innerHTML=`<p style="color:var(--safe)" class="mb-2 text-xs font-semibold border-b border-gray-700 pb-1">✓ Analysis Complete</p><div class="text-xs text-gray-300 space-y-2 leading-relaxed">${text}</div>`;
+        addAuditLog(currentNodeSelection,"NODE_AI_REPORT_GENERATED");
+    }catch(e){aiArea.innerHTML=`<p class="text-red-400 text-xs">Failed: Check API key</p>`;}
+    finally{btn.innerHTML='↻ Regenerate';btn.disabled=false;}
+}
+ 
+async function generateKYCRequest(){
+    if(!currentNodeSelection) return;
+    const node=nodeDataMap.get(currentNodeSelection);
+    const btn=document.getElementById('btn-ai-kyc');
+    const aiArea=document.getElementById('ai-response-area');
+    btn.innerHTML='<i class="ph ph-spinner animate-spin"></i> Drafting...';btn.disabled=true;
+    aiArea.classList.remove('hidden');aiArea.innerHTML='<div class="skeleton-load h-12 rounded w-full"></div>';
+    const sys="Draft a formal police email requesting KYC docs from bank. Under 150 words.";
+    const prompt=`Draft formal email to Bank Nodal Officer for KYC, IP logs, 6-month statements for Account ${node.id} linked to cyber fraud. Cite BNSS 105.`;
+    try{
+        const text=await callGeminiAPI(prompt,sys);
+        aiArea.innerHTML=`<p style="color:var(--neon)" class="mb-2 text-xs font-semibold border-b border-gray-700 pb-1">✓ KYC Draft Ready</p><div class="text-xs text-gray-300 leading-relaxed">${text.replace(/\n/g,'<br>')}</div>`;
+        addAuditLog(currentNodeSelection,"KYC_REQUEST_DRAFTED");
+    }catch(e){aiArea.innerHTML=`<p class="text-red-400 text-xs">Failed: Check API key</p>`;}
+    finally{btn.innerHTML='↻ Regenerate';btn.disabled=false;}
+}
+ 
+// === SANKEY ===
+function drawSankey(){
+    if(!globalTransactions.length) return;
+    const keys=Array.from(nodeDataMap.keys());
+    const data={type:"sankey",orientation:"h",
+        node:{pad:20,thickness:28,line:{color:"#1a2235",width:0.5},label:keys.map(n=>maskID(n)),color:keys.map(k=>nodeDataMap.get(k).color),hoverinfo:"all"},
+        link:{source:globalTransactions.map(t=>keys.indexOf(t.source)),target:globalTransactions.map(t=>keys.indexOf(t.target)),value:globalTransactions.map(t=>t.amount),color:"rgba(100,116,139,0.25)"}
+    };
+    Plotly.newPlot('sankey-container',[data],{font:{size:10,color:'#e2e8f0',family:'Space Grotesk'},paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',margin:{l:20,r:20,t:20,b:20}},{responsive:true,displayModeBar:false});
+}
+ 
+// === SAR & PRO-RATA ===
+async function generateMasterSAR(){
+    if(!globalTransactions.length){alert("No data loaded.");return;}
+    const btn=document.getElementById('btn-master-sar');
+    const area=document.getElementById('sar-result-area');
+    btn.innerHTML='<i class="ph ph-spinner animate-spin"></i> Compiling...';btn.disabled=true;
+    area.classList.remove('hidden');area.innerHTML='Generating...';
+    const topNodes=Array.from(nodeDataMap.values()).sort((a,b)=>b.finalScore-a.finalScore).slice(0,5).map(n=>`${maskID(n.id)} Score:${n.finalScore} Role:${n.action}`).join('; ');
+    const prompt=`Draft SAR Executive Summary. Volume:${document.getElementById('stat-total-vol').innerText}, Mules:${document.getElementById('stat-mule-vol').innerText}, CashedOut:${document.getElementById('stat-target-vol').innerText}, Nodes:${nodeDataMap.size}, Txns:${globalTransactions.length}, TopRisk:${topNodes}. Sections: 1.EXECUTIVE SUMMARY 2.TOPOLOGY 3.CRITICAL NODES 4.LEGAL REMEDIES (BNSS Sec 106, DPDP Act)`;
+    try{
+        const text=await callGeminiAPI(prompt,"You are an expert financial crimes investigator.");
+        area.innerHTML=text;addAuditLog("SYSTEM","MASTER_SAR_GENERATED");
+    }catch(e){area.innerHTML="Generation failed. Check API key.";}
+    finally{btn.innerHTML='✨ Regenerate Master SAR';btn.disabled=false;}
+}
+ 
+function calculateProRata(){
+    const frozen=parseFloat(document.getElementById('pro-rata-input').value);
+    if(isNaN(frozen)||frozen<=0){alert("Enter valid amount.");return;}
+    const victims=[]; let totalClaim=0;
+    nodeDataMap.forEach(n=>{if(n.inDegree===0&&n.outDegree>0){const lost=n.txnsOut.reduce((a,b)=>a+b,0);victims.push({id:n.id,lost});totalClaim+=lost;}});
+    const list=document.getElementById('pro-rata-list');
+    if(!victims.length){list.innerHTML="<p class='text-red-400'>No victim nodes identified.</p>";}
+    else{list.innerHTML=victims.map(v=>{const ratio=v.lost/totalClaim;return`<div class="flex justify-between border-b border-emerald-900/30 py-1"><span>${maskID(v.id)} (${Math.round(ratio*100)}%)</span><span class="text-white">${formatInr(frozen*ratio)}</span></div>`;}).join('');}
+    document.getElementById('pro-rata-result').classList.remove('hidden');
+    addAuditLog("SYSTEM","PRO_RATA_CALCULATED");
+}
+ 
+// === COPILOT ===
+function toggleCopilot(){document.getElementById('ai-copilot-window').classList.toggle('hidden');}
+async function sendCopilotMessage(){
+    const input=document.getElementById('copilot-input');
+    const msg=input.value.trim(); if(!msg) return;
+    const chat=document.getElementById('copilot-chat');
+    chat.innerHTML+=`<div class="p-3 rounded-lg rounded-tr-none text-blue-100 ml-auto w-5/6 text-sm" style="background:rgba(0,212,255,0.12);border:1px solid rgba(0,212,255,0.2)">${msg}</div>`;
+    input.value=''; chat.scrollTop=chat.scrollHeight;
+    const lid='l'+Date.now();
+    chat.innerHTML+=`<div id="${lid}" class="bg-gray-800/80 p-3 rounded-lg rounded-tl-none border border-gray-700 text-gray-400 w-5/6 text-sm flex items-center gap-2"><i class="ph ph-spinner animate-spin"></i> Analyzing...</div>`;
+    chat.scrollTop=chat.scrollHeight;
+    let ctx=globalTransactions.length?`Transactions:${globalTransactions.length}. TopNodes:${Array.from(nodeDataMap.values()).sort((a,b)=>b.finalScore-a.finalScore).slice(0,5).map(n=>`${n.id}(${n.finalScore})`).join(',')}`:"No data loaded.";
+    try{
+        const text=await callGeminiAPI(`Context:${ctx}\nQuery:${msg}`,"You are a forensic AI copilot. Be concise, professional. No markdown.");
+        document.getElementById(lid)?.remove();
+        chat.innerHTML+=`<div class="bg-gray-800/80 p-3 rounded-lg rounded-tl-none border border-gray-700 text-gray-300 w-5/6 text-sm">${text.replace(/\n/g,'<br>')}</div>`;
+    }catch(e){
+        document.getElementById(lid)?.remove();
+        chat.innerHTML+=`<div class="p-3 rounded-lg rounded-tl-none text-red-300 w-5/6 text-sm" style="background:rgba(255,59,92,0.1);border:1px solid rgba(255,59,92,0.2)">AI Error: Check API key</div>`;
+    }
+    chat.scrollTop=chat.scrollHeight;
+    addAuditLog("SYSTEM","COPILOT_USED");
+}
+ 
+// Init
+window.onload=()=>{
+    addAuditLog("SYSTEM","SECURE_SESSION_STARTED");
 };
-
-reader.readAsText(file);
-}
-
-// BUILD GRAPH
-function buildGraph() {
-
-nodeMap.clear();
-
-transactions.forEach(t=>{
-if(!nodeMap.has(t.source)) nodeMap.set(t.source,{in:0,out:0});
-if(!nodeMap.has(t.target)) nodeMap.set(t.target,{in:0,out:0});
-
-nodeMap.get(t.source).out += t.amount;
-nodeMap.get(t.target).in += t.amount;
-});
-
-const nodes = [];
-const edges = [];
-
-nodeMap.forEach((val,key)=>{
-nodes.push({
-id:key,
-label:key,
-color: val.in > 40000 ? "red" : "#00d4ff"
-});
-});
-
-transactions.forEach(t=>{
-edges.push({
-from:t.source,
-to:t.target,
-label:"₹"+t.amount
-});
-});
-
-const container = document.getElementById("network");
-
-network = new vis.Network(container,{
-nodes:new vis.DataSet(nodes),
-edges:new vis.DataSet(edges)
-},{});
-
-network.on("click",function(params){
-if(params.nodes.length>0){
-showDetails(params.nodes[0]);
-}
-});
-}
-
-// SHOW DETAILS
-function showDetails(id){
-
-const node = nodeMap.get(id);
-
-document.getElementById("details").classList.remove("hidden");
-document.getElementById("nodeId").innerText="Node: "+id;
-document.getElementById("totalIn").innerText="Total In: ₹"+node.in;
-document.getElementById("totalOut").innerText="Total Out: ₹"+node.out;
-}
-
-// FIND FRAUD
-function findCulprit(){
-
-let max = 0;
-let culprit = "";
-
-nodeMap.forEach((val,key)=>{
-if(val.in > max){
-max = val.in;
-culprit = key;
-}
-});
-
-alert("🚨 Fraud Suspect: "+culprit);
-}
-
-// CLEAR
-function clearData(){
-transactions = [];
-nodeMap.clear();
-
-document.getElementById("network").innerHTML =
-"<div id='empty'>No Data Loaded</div>";
-
-document.getElementById("details").classList.add("hidden");
-}
-
 </script>
-
 </body>
 </html>
