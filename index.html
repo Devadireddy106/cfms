@@ -8,32 +8,34 @@
 <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
 
 <style>
-body { background:#0b1020; color:white; }
+body { background:#0b1020; color:white; font-family:sans-serif; }
 #network { height:500px; border-radius:12px; }
 </style>
 </head>
 
 <body class="p-6">
 
-<!-- HEADER -->
-<h1 class="text-3xl font-bold text-center text-blue-400 mb-4">
+<h1 class="text-3xl font-bold text-center text-blue-400 mb-2">
 🚨 Cyber Fraud Intelligence System
 </h1>
 
 <p class="text-center text-gray-400 mb-6">
-Visualize transactions • Detect fraud • Identify suspects
+Upload → Analyze → Detect Fraud
 </p>
 
 <!-- BUTTONS -->
 <div class="flex justify-center gap-4 mb-6">
 <button onclick="loadDemo()" class="bg-blue-600 px-4 py-2 rounded">Run Demo</button>
-<button onclick="findCulprit()" class="bg-red-600 px-4 py-2 rounded">Find Culprit</button>
+<input type="file" onchange="uploadFile(event)" class="text-sm">
+<button onclick="clearData()" class="bg-gray-700 px-4 py-2 rounded">Clear</button>
 </div>
 
 <!-- GRAPH -->
-<div id="network" class="bg-gray-900"></div>
+<div id="network" class="bg-gray-900 flex items-center justify-center text-gray-500">
+    <div id="empty">No Data Loaded</div>
+</div>
 
-<!-- DETAILS PANEL -->
+<!-- DETAILS -->
 <div id="details" class="mt-6 bg-gray-900 p-4 rounded hidden">
 <h2 class="text-xl font-bold mb-2">Node Details</h2>
 <p id="nodeId"></p>
@@ -49,6 +51,9 @@ let nodeMap = new Map();
 
 // DEMO DATA
 function loadDemo() {
+
+document.getElementById("empty").style.display="none";
+
 transactions = [
 {source:"Victim", target:"Mule1", amount:50000},
 {source:"Mule1", target:"Mule2", amount:20000},
@@ -58,6 +63,26 @@ transactions = [
 ];
 
 buildGraph();
+}
+
+// FILE UPLOAD
+function uploadFile(event) {
+const file = event.target.files[0];
+if(!file) return;
+
+const reader = new FileReader();
+
+reader.onload = function(e){
+try {
+transactions = JSON.parse(e.target.result);
+document.getElementById("empty").style.display="none";
+buildGraph();
+} catch {
+alert("Invalid JSON file");
+}
+};
+
+reader.readAsText(file);
 }
 
 // BUILD GRAPH
@@ -77,21 +102,27 @@ const nodes = [];
 const edges = [];
 
 nodeMap.forEach((val,key)=>{
-nodes.push({id:key,label:key});
+nodes.push({
+id:key,
+label:key,
+color: val.in > 40000 ? "red" : "#00d4ff"
+});
 });
 
 transactions.forEach(t=>{
-edges.push({from:t.source,to:t.target,label:"₹"+t.amount});
+edges.push({
+from:t.source,
+to:t.target,
+label:"₹"+t.amount
+});
 });
 
 const container = document.getElementById("network");
 
-const data = {
+network = new vis.Network(container,{
 nodes:new vis.DataSet(nodes),
 edges:new vis.DataSet(edges)
-};
-
-network = new vis.Network(container,data,{});
+},{});
 
 network.on("click",function(params){
 if(params.nodes.length>0){
@@ -111,7 +142,7 @@ document.getElementById("totalIn").innerText="Total In: ₹"+node.in;
 document.getElementById("totalOut").innerText="Total Out: ₹"+node.out;
 }
 
-// FIND CULPRIT
+// FIND FRAUD
 function findCulprit(){
 
 let max = 0;
@@ -124,7 +155,18 @@ culprit = key;
 }
 });
 
-alert("🚨 Main Fraud Suspect: "+culprit);
+alert("🚨 Fraud Suspect: "+culprit);
+}
+
+// CLEAR
+function clearData(){
+transactions = [];
+nodeMap.clear();
+
+document.getElementById("network").innerHTML =
+"<div id='empty'>No Data Loaded</div>";
+
+document.getElementById("details").classList.add("hidden");
 }
 
 </script>
