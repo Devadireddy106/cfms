@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cyber Fraud Intelligence</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+
+<style>
+body { background:#0b1020; color:white; }
+#network { height:500px; border-radius:12px; }
+</style>
+</head>
+
+<body class="p-6">
+
+<!-- HEADER -->
+<h1 class="text-3xl font-bold text-center text-blue-400 mb-4">
+🚨 Cyber Fraud Intelligence System
+</h1>
+
+<p class="text-center text-gray-400 mb-6">
+Visualize transactions • Detect fraud • Identify suspects
+</p>
+
+<!-- BUTTONS -->
+<div class="flex justify-center gap-4 mb-6">
+<button onclick="loadDemo()" class="bg-blue-600 px-4 py-2 rounded">Run Demo</button>
+<button onclick="findCulprit()" class="bg-red-600 px-4 py-2 rounded">Find Culprit</button>
+</div>
+
+<!-- GRAPH -->
+<div id="network" class="bg-gray-900"></div>
+
+<!-- DETAILS PANEL -->
+<div id="details" class="mt-6 bg-gray-900 p-4 rounded hidden">
+<h2 class="text-xl font-bold mb-2">Node Details</h2>
+<p id="nodeId"></p>
+<p id="totalIn"></p>
+<p id="totalOut"></p>
+</div>
+
+<script>
+
+let network;
+let transactions = [];
+let nodeMap = new Map();
+
+// DEMO DATA
+function loadDemo() {
+transactions = [
+{source:"Victim", target:"Mule1", amount:50000},
+{source:"Mule1", target:"Mule2", amount:20000},
+{source:"Mule1", target:"Mule3", amount:30000},
+{source:"Mule2", target:"Fraudster", amount:20000},
+{source:"Mule3", target:"Fraudster", amount:30000}
+];
+
+buildGraph();
+}
+
+// BUILD GRAPH
+function buildGraph() {
+
+nodeMap.clear();
+
+transactions.forEach(t=>{
+if(!nodeMap.has(t.source)) nodeMap.set(t.source,{in:0,out:0});
+if(!nodeMap.has(t.target)) nodeMap.set(t.target,{in:0,out:0});
+
+nodeMap.get(t.source).out += t.amount;
+nodeMap.get(t.target).in += t.amount;
+});
+
+const nodes = [];
+const edges = [];
+
+nodeMap.forEach((val,key)=>{
+nodes.push({id:key,label:key});
+});
+
+transactions.forEach(t=>{
+edges.push({from:t.source,to:t.target,label:"₹"+t.amount});
+});
+
+const container = document.getElementById("network");
+
+const data = {
+nodes:new vis.DataSet(nodes),
+edges:new vis.DataSet(edges)
+};
+
+network = new vis.Network(container,data,{});
+
+network.on("click",function(params){
+if(params.nodes.length>0){
+showDetails(params.nodes[0]);
+}
+});
+}
+
+// SHOW DETAILS
+function showDetails(id){
+
+const node = nodeMap.get(id);
+
+document.getElementById("details").classList.remove("hidden");
+document.getElementById("nodeId").innerText="Node: "+id;
+document.getElementById("totalIn").innerText="Total In: ₹"+node.in;
+document.getElementById("totalOut").innerText="Total Out: ₹"+node.out;
+}
+
+// FIND CULPRIT
+function findCulprit(){
+
+let max = 0;
+let culprit = "";
+
+nodeMap.forEach((val,key)=>{
+if(val.in > max){
+max = val.in;
+culprit = key;
+}
+});
+
+alert("🚨 Main Fraud Suspect: "+culprit);
+}
+
+</script>
+
+</body>
+</html>
